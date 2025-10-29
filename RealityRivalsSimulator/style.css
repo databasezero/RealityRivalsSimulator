@@ -1,0 +1,138 @@
+/* ===== Reality Rivals Simulator – style.css ===== */
+
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+:root {
+  --bg: #0d0d1a;
+  --panel: #16162d;
+  --accent1: #ff5edf;
+  --accent2: #00fff0;
+  --text: #f2f2f2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Press Start 2P', monospace;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+
+h1 {
+  font-size: 1rem;
+  color: var(--accent1);
+  text-shadow: 0 0 6px var(--accent2);
+  margin: 1.5em 0 0.5em 0;
+}
+
+h2 {
+  color: var(--accent2);
+  font-size: 0.8rem;
+  margin-bottom: 1em;
+}
+
+header {
+  padding: 0.5em;
+  background: var(--panel);
+  border-bottom: 2px solid var(--accent1);
+}
+
+nav {
+  margin-top: 0.5em;
+}
+
+.nav-btn, .btn {
+  background: linear-gradient(90deg, var(--accent1), var(--accent2));
+  color: var(--bg);
+  border: none;
+  padding: 10px 20px;
+  font-size: 0.6rem;
+  cursor: pointer;
+  border-radius: 6px;
+  margin: 4px;
+  font-family: inherit;
+}
+
+.nav-btn:hover, .btn:hover {
+  opacity: 0.85;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Main content area */
+#content {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 1em;
+}
+
+/* Cast editor */
+#cast-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 1em;
+}
+
+.cast-slot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--panel);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.cast-slot input {
+  width: 70%;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.6rem;
+}
+
+.cast-slot input:focus {
+  outline: 1px solid var(--accent2);
+}
+
+/* Week & Finale screens */
+#week-events, #finale-events {
+  background: var(--panel);
+  padding: 10px;
+  border-radius: 6px;
+  margin-bottom: 1em;
+  text-align: left;
+}
+
+#week-events p, #finale-events p {
+  font-size: 0.6rem;
+  line-height: 1.4;
+  margin: 6px 0;
+}
+
+#week-title {
+  font-size: 0.8rem;
+  margin-bottom: 0.6em;
+}
+
+/* Mobile responsiveness */
+@media (max-width: 600px) {
+  body {
+    font-size: 0.8em;
+  }
+  .btn, .nav-btn {
+    padding: 8px 12px;
+    font-size: 0.55rem;
+  }
+  #week-events p, #finale-events p {
+    font-size: 0.55rem;
+  }
+}

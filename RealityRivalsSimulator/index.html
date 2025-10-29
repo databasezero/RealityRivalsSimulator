@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reality Rivals Simulator</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>Reality Rivals Simulator</h1>
+      <nav id="nav">
+        <button id="editCastBtn" class="nav-btn">Edit Cast</button>
+        <button id="startBtn" class="nav-btn">Start Simulation</button>
+        <button id="resetBtn" class="nav-btn hidden">Reset</button>
+      </nav>
+    </header>
+
+    <main id="content">
+      <!-- Screens are swapped dynamically -->
+      <section id="cast-editor" class="screen">
+        <h2>Cast Setup</h2>
+        <div id="cast-list"></div>
+        <button id="addRivalBtn" class="btn">Add Rival</button>
+      </section>
+
+      <section id="week-screen" class="screen hidden">
+        <h2 id="week-title"></h2>
+        <div id="week-events"></div>
+        <button id="nextWeekBtn" class="btn">Next Week</button>
+      </section>
+
+      <section id="finale-screen" class="screen hidden">
+        <h2>Finale</h2>
+        <div id="finale-events"></div>
+        <button id="restartBtn" class="btn">Play Again</button>
+      </section>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

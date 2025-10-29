@@ -1,0 +1,31 @@
+{
+  "hcChallenge": [
+    "{winner} wins the House Captain challenge!",
+    "{winner} dominates the competition to become House Captain!",
+    "{winner} outperforms everyone to take the HC title!"
+  ],
+  "nominations": [
+    "{hc} nominates {target1} and {target2} as Targets.",
+    "{hc} names {target1} and {target2} for possible Exile."
+  ],
+  "safetyPass": [
+    "{winner} wins the Safety Pass!",
+    "{winner} secures the Safety Pass, gaining protection this week."
+  ],
+  "vetoUse": [
+    "{winner} uses the Safety Pass to remove themselves from danger.",
+    "{winner} plays the Safety Pass, forcing {hc} to pick a replacement."
+  ],
+  "replacement": [
+    "{hc} selects {replacement} as the new Target."
+  ],
+  "exile": [
+    "{exiled} receives the most votes and is Exiled from the house.",
+    "After the vote, {exiled} must pack their bags — they are Exiled."
+  ],
+  "finale": [
+    "The Final 3 — {f1}, {f2}, and {f3} — face The Council.",
+    "Each member of The Council casts their vote for the Regent Rival.",
+    "By a vote of {score}, {winner} becomes the Regent Rival!"
+  ]
+}
