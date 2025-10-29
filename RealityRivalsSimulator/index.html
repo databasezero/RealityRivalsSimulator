@@ -23,17 +23,24 @@
         <h2>Cast Setup</h2>
         <div id="cast-list"></div>
         <button id="addRivalBtn" class="btn">Add Rival</button>
+        <div id="player-select-wrap">
+          <label for="playerSelect">Choose your Rival:</label>
+          <select id="playerSelect"></select>
+        </div>
       </section>
 
       <section id="week-screen" class="screen hidden">
         <h2 id="week-title"></h2>
         <div id="week-events"></div>
+        <div id="decision-area"></div>
+        <div id="alliances-display" class="alliances"></div>
         <button id="nextWeekBtn" class="btn">Next Week</button>
       </section>
 
       <section id="finale-screen" class="screen hidden">
         <h2>Finale</h2>
         <div id="finale-events"></div>
+        <div id="finale-decision"></div>
         <button id="restartBtn" class="btn">Play Again</button>
       </section>
     </main>

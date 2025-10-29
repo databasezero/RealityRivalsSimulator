@@ -1,14 +1,14 @@
 [
-  { "name": "Player", "challenge": 3 },
-  { "name": "Ethan", "challenge": 4 },
-  { "name": "Jamal", "challenge": 3 },
-  { "name": "Zoe", "challenge": 3 },
-  { "name": "Nia", "challenge": 2 },
-  { "name": "Tyler", "challenge": 4 },
-  { "name": "Brodie", "challenge": 3 },
-  { "name": "Luke", "challenge": 2 },
-  { "name": "Avis", "challenge": 4 },
-  { "name": "Jackson F", "challenge": 3 },
-  { "name": "Jackson M", "challenge": 3 },
-  { "name": "Emilia", "challenge": 2 }
+  { "name": "Player", "challenge": 3, "loyalty": 3, "strategy": 3, "social": 3, "anger": 2 },
+  { "name": "Ethan", "challenge": 4, "loyalty": 4, "strategy": 3, "social": 3, "anger": 2 },
+  { "name": "Jamal", "challenge": 3, "loyalty": 2, "strategy": 4, "social": 4, "anger": 3 },
+  { "name": "Zoe", "challenge": 3, "loyalty": 5, "strategy": 2, "social": 4, "anger": 1 },
+  { "name": "Nia", "challenge": 2, "loyalty": 3, "strategy": 4, "social": 2, "anger": 3 },
+  { "name": "Tyler", "challenge": 4, "loyalty": 2, "strategy": 5, "social": 3, "anger": 4 },
+  { "name": "Brodie", "challenge": 3, "loyalty": 4, "strategy": 2, "social": 3, "anger": 2 },
+  { "name": "Luke", "challenge": 2, "loyalty": 3, "strategy": 2, "social": 5, "anger": 1 },
+  { "name": "Avis", "challenge": 4, "loyalty": 2, "strategy": 5, "social": 2, "anger": 4 },
+  { "name": "Jackson F", "challenge": 3, "loyalty": 4, "strategy": 3, "social": 2, "anger": 3 },
+  { "name": "Jackson M", "challenge": 3, "loyalty": 3, "strategy": 3, "social": 4, "anger": 2 },
+  { "name": "Emilia", "challenge": 2, "loyalty": 5, "strategy": 2, "social": 3, "anger": 1 }
 ]
