@@ -22,6 +22,15 @@ const finaleDecision = document.getElementById("finale-decision");
 
 const DEFAULT_STATS = { loyalty: 3, strategy: 3, social: 3, anger: 2, challenge: 3 };
 const MAX_RIVALS = 12; // player + 11 NPCs
+const FALLBACK_CAST = Array.from({ length: MAX_RIVALS }, (_, index) => ({
+  name: `Rival ${index + 1}`,
+  challenge: DEFAULT_STATS.challenge,
+  loyalty: DEFAULT_STATS.loyalty,
+  strategy: DEFAULT_STATS.strategy,
+  social: DEFAULT_STATS.social,
+  anger: DEFAULT_STATS.anger,
+  isPlayer: index === 0,
+}));
 
 let editCast = [];
 let game = null;
@@ -834,8 +843,21 @@ class GameState {
 
 /* ---------- Cast editing ---------- */
 async function loadDefaultCast() {
-  const response = await fetch("data/cast.json");
-  editCast = await response.json();
+  try {
+    const response = await fetch("data/cast.json");
+    if (!response.ok) {
+      throw new Error(`Failed to fetch cast.json: ${response.status}`);
+    }
+    const parsed = await response.json();
+    if (!Array.isArray(parsed) || parsed.length !== MAX_RIVALS) {
+      throw new Error("Default cast file is malformed");
+    }
+    editCast = deepCloneCast(parsed);
+  } catch (error) {
+    console.error("Reality Rivals: falling back to generated cast.", error);
+    editCast = deepCloneCast(FALLBACK_CAST);
+    alert("Couldn't load cast.json, so a placeholder roster was created.");
+  }
   renderCastEditor();
 }
 
