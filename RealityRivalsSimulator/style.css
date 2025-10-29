@@ -81,6 +81,12 @@ nav {
   margin-bottom: 1em;
 }
 
+.helper-text {
+  font-size: 0.55rem;
+  line-height: 1.4;
+  margin: 0 0 1em 0;
+}
+
 .cast-slot {
   background: var(--panel);
   padding: 10px;

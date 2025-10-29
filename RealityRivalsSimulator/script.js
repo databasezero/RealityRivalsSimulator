@@ -1,10 +1,11 @@
-/* ===== Reality Rivals Simulator – Interactive Edition ===== */
+/* Reality Rivals Simulator – Interactive Edition */
 
+// DOM references
 const editCastBtn = document.getElementById("editCastBtn");
 const startBtn = document.getElementById("startBtn");
 const resetBtn = document.getElementById("resetBtn");
 const addRivalBtn = document.getElementById("addRivalBtn");
-const continueBtn = document.getElementById("nextWeekBtn");
+const nextWeekBtn = document.getElementById("nextWeekBtn");
 const restartBtn = document.getElementById("restartBtn");
 
 const castEditor = document.getElementById("cast-editor");
@@ -20,871 +21,953 @@ const finaleEvents = document.getElementById("finale-events");
 const finaleDecision = document.getElementById("finale-decision");
 
 const DEFAULT_STATS = { loyalty: 3, strategy: 3, social: 3, anger: 2, challenge: 3 };
+const MAX_RIVALS = 12; // player + 11 NPCs
 
 let editCast = [];
 let game = null;
 
 /* ---------- Utility helpers ---------- */
-function shuffle(arr){ return arr.sort(()=>Math.random()-0.5); }
-function randPick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
-function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
+function shuffle(array) {
+  const copy = [...array];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
-function deepCloneCast(list){
-  return list.map(r=>({
-    name: r.name,
-    challenge: Number(r.challenge) || DEFAULT_STATS.challenge,
-    loyalty: Number(r.loyalty) || DEFAULT_STATS.loyalty,
-    strategy: Number(r.strategy) || DEFAULT_STATS.strategy,
-    social: Number(r.social) || DEFAULT_STATS.social,
-    anger: Number(r.anger) || DEFAULT_STATS.anger,
-    isPlayer: false
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function randRange(min, max) {
+  return Math.random() * (max - min) + min;
+}
+
+function deepCloneCast(list) {
+  return list.map((rival) => ({
+    name: rival.name.trim() || "Rival",
+    challenge: clamp(Number(rival.challenge) || DEFAULT_STATS.challenge, 1, 5),
+    loyalty: clamp(Number(rival.loyalty) || DEFAULT_STATS.loyalty, 1, 5),
+    strategy: clamp(Number(rival.strategy) || DEFAULT_STATS.strategy, 1, 5),
+    social: clamp(Number(rival.social) || DEFAULT_STATS.social, 1, 5),
+    anger: clamp(Number(rival.anger) || DEFAULT_STATS.anger, 1, 5),
+    isPlayer: Boolean(rival.isPlayer),
   }));
 }
 
-function createRelationshipMap(roster){
-  const map=new Map();
-  roster.forEach(a=>{
-    const inner=new Map();
-    roster.forEach(b=>{
-      if(a===b) return;
-      const base=clamp(45 + (a.social-3)*6 + (Math.random()*20-10), 10, 90);
-      inner.set(b.name, base);
+function createRelationshipMap(roster) {
+  const map = new Map();
+  roster.forEach((source) => {
+    const inner = new Map();
+    roster.forEach((target) => {
+      if (source === target) return;
+      const base = clamp(
+        50 + (source.social - 3) * 7 + randRange(-12, 12),
+        5,
+        95,
+      );
+      inner.set(target.name, base);
     });
-    map.set(a.name, inner);
+    map.set(source.name, inner);
   });
   return map;
 }
 
-function getRelationship(map, source, target){
-  const inner = map.get(source);
-  if(!inner) return 40;
-  return inner.get(target) ?? 40;
+function getRelationship(map, sourceName, targetName) {
+  const row = map.get(sourceName);
+  if (!row) return 40;
+  const value = row.get(targetName);
+  return typeof value === "number" ? value : 40;
 }
 
-function adjustRelationship(map, a, b, delta){
-  if(!map.has(a)) map.set(a,new Map());
-  if(!map.has(b)) map.set(b,new Map());
-  const innerA=map.get(a);
-  const innerB=map.get(b);
-  innerA.set(b, clamp((innerA.get(b)??40)+delta, 0, 100));
-  innerB.set(a, clamp((innerB.get(a)??40)+delta*0.75, 0, 100));
+function adjustRelationship(map, source, target, delta) {
+  if (!map.has(source)) map.set(source, new Map());
+  if (!map.has(target)) map.set(target, new Map());
+  const rowA = map.get(source);
+  const rowB = map.get(target);
+  const nextA = clamp((rowA.get(target) ?? 40) + delta, 0, 100);
+  const nextB = clamp((rowB.get(source) ?? 40) + delta * 0.75, 0, 100);
+  rowA.set(target, nextA);
+  rowB.set(source, nextB);
 }
 
-function sameAlliance(alliances, aName, bName){
-  return alliances.some(a=>a.members.includes(aName)&&a.members.includes(bName));
+function sameAlliance(alliances, nameA, nameB) {
+  return alliances.some((alliance) =>
+    alliance.members.includes(nameA) && alliance.members.includes(nameB)
+  );
 }
 
-function appendLog(gameState, text){
-  gameState.weekLog.push(text);
-  weekEvents.innerHTML = gameState.weekLog.map(l=>`<p>${l}</p>`).join("");
-}
-
-function clearDecision(target=decisionArea){
-  target.innerHTML="";
-  game.awaitingInput=false;
-}
-
-function promptButtons(message, options, target=decisionArea){
-  target.innerHTML = `
-    <p class="decision-text">${message}</p>
-    <div class="decision-options">
-      ${options.map((opt,i)=>`<button class="btn option" data-index="${i}">${opt.label}</button>`).join("")}
-    </div>`;
-  game.awaitingInput=true;
-  Array.from(target.querySelectorAll("button.option")).forEach((btn,i)=>{
-    btn.onclick=()=>{
-      if(!game.awaitingInput) return;
-      const choice=options[i];
-      if(choice && typeof choice.onSelect==="function"){
-        choice.onSelect(choice.value);
+function removeFromAlliances(alliances, eliminated) {
+  const dissolved = [];
+  alliances.forEach((alliance) => {
+    if (alliance.members.includes(eliminated)) {
+      const beforeMembers = [...alliance.members];
+      alliance.members = alliance.members.filter((name) => name !== eliminated);
+      if (alliance.members.length < 2) {
+        dissolved.push(beforeMembers);
       }
-    };
+    }
   });
+  return dissolved;
 }
 
-function promptChecklist(message, options, requiredCount, callback, target=decisionArea){
-  const optionMarkup = options.map((opt,i)=>`
-    <label class="check-option">
-      <input type="checkbox" value="${opt.value}" data-index="${i}" />
-      <span>${opt.label}</span>
-    </label>`).join("");
-  target.innerHTML = `
-    <p class="decision-text">${message}</p>
-    <div class="checklist">${optionMarkup}</div>
-    <button id="confirmChecklist" class="btn" disabled>Confirm</button>`;
-  const confirmBtn=target.querySelector("#confirmChecklist");
-  const boxes=Array.from(target.querySelectorAll("input[type='checkbox']"));
-  boxes.forEach(box=>{
-    box.onchange=()=>{
-      const checked=boxes.filter(b=>b.checked);
-      confirmBtn.disabled=checked.length!==requiredCount;
-    };
-  });
-  confirmBtn.onclick=()=>{
-    const checked=boxes.filter(b=>b.checked).map(b=>options[+b.dataset.index].value);
-    callback(checked);
-  };
-  game.awaitingInput=true;
+function renderWeekLog(lines) {
+  weekEvents.innerHTML = lines.map((line) => `<p>${line}</p>`).join("");
 }
 
-function renderAlliances(alliances){
-  if(!alliances.length){
+function clearDecisionArea(target = decisionArea) {
+  target.innerHTML = "";
+  if (game) {
+    game.awaitingInput = false;
+  }
+}
+
+function renderAlliancesPanel(alliances) {
+  if (!alliances.length) {
     alliancesDisplay.innerHTML = "<p>No active alliances.</p>";
     return;
   }
-  alliancesDisplay.innerHTML = alliances.map(a=>{
-    const trust=Math.round(a.trust);
-    return `<div class="alliance">
-      <strong>Alliance (${a.members.length})</strong>
-      <p>Members: ${a.members.join(", ")}</p>
-      <p>Trust: ${trust}/100</p>
-    </div>`;
-  }).join("");
+  alliancesDisplay.innerHTML = alliances
+    .map(
+      (alliance) => `
+        <div class="alliance">
+          <strong>Alliance (${alliance.members.length})</strong>
+          <p>Members: ${alliance.members.join(", ")}</p>
+          <p>Trust: ${Math.round(alliance.trust)}</p>
+        </div>`
+    )
+    .join("");
 }
 
-/* ---------- Load & Edit Cast ---------- */
-async function loadDefaultCast(){
-  const res = await fetch("data/cast.json");
-  editCast = await res.json();
+function switchScreen(target) {
+  const screens = [castEditor, weekScreen, finaleScreen];
+  screens.forEach((screen) => screen.classList.add("hidden"));
+  if (target === "cast") castEditor.classList.remove("hidden");
+  if (target === "week") weekScreen.classList.remove("hidden");
+  if (target === "finale") finaleScreen.classList.remove("hidden");
+}
+
+function waitForButton(button) {
+  return new Promise((resolve) => {
+    const handler = () => {
+      button.removeEventListener("click", handler);
+      button.classList.add("hidden");
+      resolve();
+    };
+    button.classList.remove("hidden");
+    button.addEventListener("click", handler, { once: true });
+  });
+}
+
+function promptChoice(message, options, target = decisionArea) {
+  return new Promise((resolve) => {
+    const markup = `
+      <p class="decision-text">${message}</p>
+      <div class="decision-options">
+        ${options
+          .map(
+            (opt, index) =>
+              `<button class="btn option" data-index="${index}">${opt.label}</button>`
+          )
+          .join("")}
+      </div>`;
+    target.innerHTML = markup;
+    if (game) game.awaitingInput = true;
+    Array.from(target.querySelectorAll("button.option")).forEach((button, idx) => {
+      button.onclick = () => {
+        if (game && !game.awaitingInput) return;
+        if (game) game.awaitingInput = false;
+        const chosen = options[idx];
+        clearDecisionArea(target);
+        resolve(chosen.value);
+      };
+    });
+  });
+}
+
+function promptMultiSelect(message, options, required, target = decisionArea) {
+  return new Promise((resolve) => {
+    const markup = `
+      <p class="decision-text">${message}</p>
+      <div class="checklist">
+        ${options
+          .map(
+            (opt, index) => `
+              <label class="check-option">
+                <input type="checkbox" value="${opt.value}" data-index="${index}" />
+                <span>${opt.label}</span>
+              </label>`
+          )
+          .join("")}
+      </div>
+      <button class="btn" id="confirmSelection" disabled>Confirm</button>`;
+
+    target.innerHTML = markup;
+    if (game) game.awaitingInput = true;
+    const checkboxes = Array.from(target.querySelectorAll("input[type='checkbox']"));
+    const confirmBtn = target.querySelector("#confirmSelection");
+
+    const update = () => {
+      const selected = checkboxes.filter((box) => box.checked);
+      confirmBtn.disabled = selected.length !== required;
+    };
+
+    checkboxes.forEach((box) => {
+      box.onchange = update;
+    });
+    confirmBtn.onclick = () => {
+      const selected = checkboxes
+        .filter((box) => box.checked)
+        .map((box) => options[Number(box.dataset.index)].value);
+      if (game) game.awaitingInput = false;
+      clearDecisionArea(target);
+      resolve(selected);
+    };
+  });
+}
+
+function promptEffort(rivalName, phase) {
+  return promptChoice(`${rivalName}: choose your effort for the ${phase} challenge.`, [
+    { label: "Conserve Energy", value: { modifier: 0.85, label: "conserve" } },
+    { label: "Steady Push", value: { modifier: 1.0, label: "steady" } },
+    { label: "All-Out", value: { modifier: 1.2, label: "all-out" } },
+  ]);
+}
+
+function formatList(names) {
+  if (!names.length) return "";
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/* ---------- GameState class ---------- */
+class GameState {
+  constructor(roster) {
+    this.roster = roster;
+    this.active = roster.map((rival) => ({ ...rival }));
+    this.player = this.active.find((rival) => rival.isPlayer);
+    this.week = 1;
+    this.previousHC = null;
+    this.currentHC = null;
+    this.targets = [];
+    this.safetyPassHolder = null;
+    this.relationships = createRelationshipMap(this.active);
+    this.alliances = [];
+    this.exileOrder = [];
+    this.council = [];
+    this.weekLog = [];
+    this.awaitingInput = false;
+  }
+
+  log(message) {
+    this.weekLog.push(message);
+    renderWeekLog(this.weekLog);
+  }
+
+  async start() {
+    switchScreen("week");
+    editCastBtn.disabled = true;
+    addRivalBtn.disabled = true;
+    startBtn.classList.add("hidden");
+    resetBtn.classList.remove("hidden");
+    restartBtn.classList.add("hidden");
+
+    renderAlliancesPanel(this.alliances);
+    while (this.active.length > 3) {
+      await this.playWeek();
+      if (this.active.length > 3) {
+        await waitForButton(nextWeekBtn);
+        this.week += 1;
+      }
+    }
+    await this.playFinale();
+  }
+
+  async playWeek() {
+    this.weekLog = [];
+    this.targets = [];
+    this.safetyPassHolder = null;
+    this.currentHC = null;
+    weekTitle.textContent = `Week ${this.week}`;
+    renderWeekLog(this.weekLog);
+    clearDecisionArea();
+
+    this.updateAlliances();
+    this.log(`Week ${this.week} begins. Remaining rivals: ${formatList(this.active.map((r) => r.name))}.`);
+
+    await this.houseCaptainPhase();
+    await this.nominationPhase();
+    await this.safetyPassPhase();
+    await this.socialPhase();
+    await this.votingPhase();
+
+    renderAlliancesPanel(this.alliances);
+  }
+
+  getEligibleForHC() {
+    return this.active.filter((rival) => rival.name !== this.previousHC?.name);
+  }
+
+  scoreChallenge(rival, effortModifier, stakes) {
+    const base = rival.challenge * 10 + rival.strategy * 4;
+    const angerBoost = rival.anger >= 4 ? randRange(0, 8) : randRange(-3, 5);
+    const socialBoost = stakes === "captain" ? rival.social * 2 : rival.social;
+    const allianceBoost = this.alliances.reduce((total, alliance) => {
+      if (alliance.members.includes(rival.name)) {
+        return total + alliance.trust * 0.05;
+      }
+      return total;
+    }, 0);
+    const randomness = randRange(0, 25);
+    return base * effortModifier + socialBoost + allianceBoost + angerBoost + randomness;
+  }
+
+  aiEffortChoice(rival, stakes) {
+    if (stakes === "captain") {
+      if (rival.strategy >= 4 || rival.challenge >= 4) return { modifier: 1.1, label: "push" };
+      if (rival.anger >= 4) return { modifier: 1.15, label: "revenge" };
+      return { modifier: 1.0, label: "steady" };
+    }
+    if (stakes === "safety") {
+      if (this.targets.some((target) => target.name === rival.name)) {
+        return { modifier: 1.2, label: "fight" };
+      }
+      if (this.targets.some((target) => sameAlliance(this.alliances, rival.name, target.name))) {
+        return { modifier: 1.15, label: "protect" };
+      }
+      return { modifier: 0.95, label: "coast" };
+    }
+    return { modifier: 1.0, label: "steady" };
+  }
+
+  async houseCaptainPhase() {
+    const eligible = this.getEligibleForHC();
+    if (!eligible.length) {
+      this.log("All rivals are ineligible; randomizing House Captain.");
+      this.currentHC = randRange(0, 1) > 0.5 ? this.active[0] : this.active[1];
+      return;
+    }
+
+    this.log("House Captain challenge begins!");
+    const effortChoices = new Map();
+
+    for (const rival of eligible) {
+      let effort = { modifier: 1.0, label: "steady" };
+      if (rival.isPlayer) {
+        effort = await promptEffort(rival.name, "House Captain");
+      } else {
+        effort = this.aiEffortChoice(rival, "captain");
+      }
+      effortChoices.set(rival.name, effort);
+    }
+
+    const results = eligible.map((rival) => ({
+      rival,
+      score: this.scoreChallenge(rival, effortChoices.get(rival.name).modifier, "captain"),
+      effort: effortChoices.get(rival.name),
+    }));
+    results.sort((a, b) => b.score - a.score);
+
+    const winner = results[0];
+    this.currentHC = winner.rival;
+    this.previousHC = winner.rival;
+    this.log(
+      `${winner.rival.name} becomes the House Captain with a ${winner.effort.label} effort!`
+    );
+  }
+
+  async nominationPhase() {
+    const hc = this.currentHC;
+    const eligibleTargets = this.active.filter((rival) => rival.name !== hc.name);
+    if (eligibleTargets.length < 2) return;
+
+    if (hc.isPlayer) {
+      const options = eligibleTargets.map((rival) => ({ label: rival.name, value: rival }));
+      const selected = await promptMultiSelect(
+        "Select two rivals to nominate as Targets.",
+        options,
+        2,
+      );
+      this.targets = selected;
+    } else {
+      this.targets = this.pickTargetsForAI(hc, eligibleTargets);
+    }
+
+    this.targets.forEach((target) => {
+      adjustRelationship(this.relationships, target.name, hc.name, -18 - target.anger * 2);
+      if (sameAlliance(this.alliances, hc.name, target.name)) {
+        this.adjustAllianceTrust(hc.name, target.name, -35);
+        this.log(`Alliance tension: ${hc.name} betrays ${target.name}.`);
+      }
+    });
+
+    this.log(`${hc.name} nominates ${formatList(this.targets.map((t) => t.name))}.`);
+    renderAlliancesPanel(this.alliances);
+  }
+
+  pickTargetsForAI(hc, candidates) {
+    const scored = candidates.map((candidate) => {
+      const threat = candidate.challenge * 12 + candidate.strategy * 10 + candidate.social * 4;
+      const relationship = getRelationship(this.relationships, hc.name, candidate.name);
+      const angerFactor = (hc.anger - 3) * 5;
+      const alliancePenalty = sameAlliance(this.alliances, hc.name, candidate.name) ? 30 : 0;
+      const score = threat - relationship + angerFactor + alliancePenalty;
+      return { candidate, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 2).map((entry) => entry.candidate);
+  }
+
+  getSafetyParticipants() {
+    const participants = new Map();
+    this.targets.forEach((target) => participants.set(target.name, target));
+    participants.set(this.currentHC.name, this.currentHC);
+
+    const remaining = this.active.filter(
+      (rival) => !participants.has(rival.name)
+    );
+    const extraCount = Math.min(3, remaining.length);
+    shuffle(remaining)
+      .slice(0, extraCount)
+      .forEach((rival) => participants.set(rival.name, rival));
+
+    return Array.from(participants.values());
+  }
+
+  async safetyPassPhase() {
+    if (!this.targets.length) return;
+    const participants = this.getSafetyParticipants();
+    this.log(`Safety Pass challenge: ${formatList(participants.map((r) => r.name))} compete.`);
+
+    const efforts = new Map();
+    for (const rival of participants) {
+      let effort = { modifier: 1.0, label: "steady" };
+      if (rival.isPlayer) {
+        effort = await promptEffort(rival.name, "Safety Pass");
+      } else {
+        effort = this.aiEffortChoice(rival, "safety");
+      }
+      efforts.set(rival.name, effort);
+    }
+
+    const results = participants.map((rival) => ({
+      rival,
+      score: this.scoreChallenge(rival, efforts.get(rival.name).modifier, "safety"),
+      effort: efforts.get(rival.name),
+    }));
+    results.sort((a, b) => b.score - a.score);
+
+    const winner = results[0];
+    this.safetyPassHolder = winner.rival;
+    this.log(`${winner.rival.name} wins the Safety Pass!`);
+
+    await this.resolveSafetyDecision();
+  }
+
+  async resolveSafetyDecision() {
+    const holder = this.safetyPassHolder;
+    if (!holder) return;
+    const targets = [...this.targets];
+    if (!targets.length) return;
+
+    if (holder.isPlayer) {
+      const options = [
+        { label: "Keep nominations the same", value: null },
+        ...targets.map((target) => ({ label: `Save ${target.name}`, value: target })),
+      ];
+      const choice = await promptChoice("Use your Safety Pass?", options);
+      if (choice) {
+        this.log(`${holder.name} saves ${choice.name}.`);
+        this.targets = this.targets.filter((t) => t.name !== choice.name);
+        this.adjustAllianceTrust(holder.name, choice.name, 12);
+        await this.replaceNominee(choice);
+      } else {
+        this.log(`${holder.name} keeps nominations the same.`);
+      }
+      renderAlliancesPanel(this.alliances);
+    } else {
+      const priority = targets
+        .map((target) => {
+          const relationship = getRelationship(this.relationships, holder.name, target.name);
+          const loyalty = holder.loyalty * 10;
+          const allianceBonus = sameAlliance(this.alliances, holder.name, target.name) ? 25 : 0;
+          const desireToSave = relationship + loyalty + allianceBonus - target.anger * 5;
+          return { target, desireToSave };
+        })
+        .sort((a, b) => b.desireToSave - a.desireToSave);
+
+      if (priority[0].desireToSave > 70) {
+        const saved = priority[0].target;
+        this.log(`${holder.name} saves ${saved.name} with the Safety Pass.`);
+        this.targets = this.targets.filter((t) => t.name !== saved.name);
+        this.adjustAllianceTrust(holder.name, saved.name, 12);
+        await this.replaceNominee(saved);
+      } else {
+        this.log(`${holder.name} chooses not to use the Safety Pass.`);
+      }
+      renderAlliancesPanel(this.alliances);
+    }
+  }
+
+  async replaceNominee(savedTarget) {
+    const hc = this.currentHC;
+    const eligible = this.active.filter(
+      (rival) =>
+        rival.name !== hc.name &&
+        rival.name !== savedTarget.name &&
+        rival.name !== this.safetyPassHolder.name &&
+        !this.targets.some((target) => target.name === rival.name)
+    );
+    if (!eligible.length) return;
+
+    let replacement = null;
+    if (hc.isPlayer) {
+      const options = eligible.map((rival) => ({ label: rival.name, value: rival }));
+      replacement = await promptChoice("Choose a replacement Target.", options);
+    } else {
+      replacement = this.pickTargetsForAI(hc, eligible)[0];
+    }
+    this.targets.push(replacement);
+    adjustRelationship(this.relationships, replacement.name, hc.name, -12 - replacement.anger * 2);
+    this.log(`${hc.name} names ${replacement.name} as the replacement Target.`);
+  }
+
+  async socialPhase() {
+    if (!this.player || !this.active.some((rival) => rival.name === this.player.name)) {
+      this.log("With no player in the house, social phase resolves automatically.");
+      this.resolveAISocial();
+      return;
+    }
+
+    this.log("Social phase: time to influence relationships.");
+    const options = this.active
+      .filter((rival) => rival.name !== this.player.name)
+      .map((rival) => ({ label: `Spend time with ${rival.name}`, value: rival }));
+
+    if (options.length) {
+      const choice = await promptChoice("Who will you socialize with?", options);
+      adjustRelationship(this.relationships, this.player.name, choice.name, 12);
+      this.log(`${this.player.name} bonds with ${choice.name}.`);
+    }
+
+    const secondOptions = [
+      { label: "Maintain calm", value: "calm" },
+      { label: "Plant seeds against a Target", value: "seed" },
+      { label: "Confront a rival", value: "confront" },
+    ];
+    const tactic = await promptChoice("Choose an additional tactic.", secondOptions);
+    if (tactic === "seed") {
+      const targetOptions = this.targets.map((t) => ({ label: t.name, value: t }));
+      if (targetOptions.length) {
+        const selected = await promptChoice("Whom do you campaign against?", targetOptions);
+        this.active
+          .filter((r) => r.name !== this.player.name && r.name !== selected.name)
+          .forEach((rival) => {
+            adjustRelationship(this.relationships, rival.name, selected.name, -5);
+            adjustRelationship(this.relationships, rival.name, this.player.name, 4);
+          });
+        this.log(`${this.player.name} campaigns against ${selected.name}.`);
+      }
+    } else if (tactic === "confront") {
+      const optionsConfront = this.active
+        .filter((r) => r.name !== this.player.name)
+        .map((r) => ({ label: r.name, value: r }));
+      const rival = await promptChoice("Who do you confront?", optionsConfront);
+      adjustRelationship(this.relationships, this.player.name, rival.name, -10);
+      adjustRelationship(this.relationships, rival.name, this.player.name, -12 + rival.anger * -1);
+      this.log(`${this.player.name} confronts ${rival.name}, tensions rise.`);
+    } else {
+      this.log(`${this.player.name} keeps a low profile this round.`);
+    }
+
+    this.resolveAISocial();
+  }
+
+  resolveAISocial() {
+    this.active.forEach((rival) => {
+      if (rival.isPlayer) return;
+      const partners = this.active.filter((other) => other.name !== rival.name);
+      if (!partners.length) return;
+      const ally = partners.reduce((best, current) => {
+        const rel = getRelationship(this.relationships, rival.name, current.name);
+        const loyalty = rival.loyalty * 12;
+        const angerPenalty = rival.anger * -4;
+        const score = rel + loyalty + angerPenalty;
+        if (!best || score > best.score) return { target: current, score };
+        return best;
+      }, null);
+      if (ally) {
+        adjustRelationship(this.relationships, rival.name, ally.target.name, 6 + rival.social * 0.5);
+      }
+    });
+
+    this.updateAlliances();
+    renderAlliancesPanel(this.alliances);
+  }
+
+  votePreference(voter, target) {
+    const relationship = getRelationship(this.relationships, voter.name, target.name);
+    const threat = target.challenge * 9 + target.strategy * 12 + target.social * 5;
+    const loyalty = voter.loyalty * 10;
+    const alliancePenalty = sameAlliance(this.alliances, voter.name, target.name) ? 45 : 0;
+    const angerSwing = voter.anger >= 4 ? randRange(0, 12) : randRange(-4, 6);
+    return threat - relationship - loyalty + alliancePenalty + angerSwing;
+  }
+
+  async votingPhase() {
+    const hc = this.currentHC;
+    if (this.targets.length < 2) return;
+
+    this.log("Voting phase begins.");
+    const voters = this.active.filter(
+      (rival) => rival.name !== hc.name && !this.targets.some((t) => t.name === rival.name)
+    );
+
+    const voteLog = [];
+    const tallies = new Map(this.targets.map((target) => [target.name, 0]));
+
+    for (const voter of voters) {
+      let choice = null;
+      if (voter.isPlayer) {
+        const options = this.targets.map((target) => ({ label: target.name, value: target }));
+        choice = await promptChoice("Cast your vote to Exile.", options);
+      } else {
+        const [targetA, targetB] = this.targets;
+        const scoreA = this.votePreference(voter, targetA);
+        const scoreB = this.votePreference(voter, targetB);
+        choice = scoreA > scoreB ? targetA : targetB;
+      }
+      tallies.set(choice.name, tallies.get(choice.name) + 1);
+      voteLog.push(`${voter.name} votes to exile ${choice.name}.`);
+      if (sameAlliance(this.alliances, voter.name, choice.name)) {
+        this.adjustAllianceTrust(voter.name, choice.name, -25);
+      } else {
+        const otherTarget = this.targets.find((t) => t.name !== choice.name);
+        if (otherTarget) {
+          this.adjustAllianceTrust(voter.name, otherTarget.name, 8);
+        }
+      }
+    }
+
+    renderAlliancesPanel(this.alliances);
+    voteLog.forEach((entry) => this.log(entry));
+
+    const [targetA, targetB] = this.targets;
+    const votesA = tallies.get(targetA.name);
+    const votesB = tallies.get(targetB.name);
+
+    let eliminated = null;
+    if (votesA === votesB) {
+      this.log(`Vote is tied ${votesA}-${votesB}. ${hc.name} must break the tie.`);
+      if (hc.isPlayer) {
+        const tieChoice = await promptChoice("Break the tie.", [
+          { label: targetA.name, value: targetA },
+          { label: targetB.name, value: targetB },
+        ]);
+        eliminated = tieChoice;
+      } else {
+        const scoreA = this.votePreference(hc, targetA);
+        const scoreB = this.votePreference(hc, targetB);
+        eliminated = scoreA >= scoreB ? targetA : targetB;
+      }
+      this.log(`${hc.name}'s tiebreaker sends ${eliminated.name} to Exile.`);
+    } else {
+      eliminated = votesA > votesB ? targetA : targetB;
+      this.log(`${eliminated.name} receives the most votes and is Exiled.`);
+    }
+
+    this.exileRival(eliminated);
+  }
+
+  exileRival(rival) {
+    this.active = this.active.filter((r) => r.name !== rival.name);
+    this.exileOrder.push(rival);
+    if (this.council.length >= 5) {
+      this.council.shift();
+    }
+    this.council.push(rival);
+    const dissolved = removeFromAlliances(this.alliances, rival.name);
+    this.alliances = this.alliances.filter((alliance) => alliance.members.length >= 2 && alliance.trust > 30);
+    dissolved.forEach((members) => {
+      if (members.length >= 2) {
+        this.log(`Alliance between ${formatList(members)} collapses after ${rival.name}'s exit.`);
+      }
+    });
+    this.log(`${rival.name} leaves the house.`);
+
+    this.relationships.delete(rival.name);
+    this.relationships.forEach((inner) => inner.delete(rival.name));
+    renderAlliancesPanel(this.alliances);
+  }
+
+  adjustAllianceTrust(nameA, nameB, delta) {
+    this.alliances.forEach((alliance) => {
+      if (alliance.members.includes(nameA) && alliance.members.includes(nameB)) {
+        alliance.trust = clamp(alliance.trust + delta, 0, 100);
+      }
+    });
+  }
+
+  updateAlliances() {
+    const activeSet = new Set(this.active.map((rival) => rival.name));
+    const surviving = [];
+
+    this.alliances.forEach((alliance) => {
+      const beforeMembers = [...alliance.members];
+      alliance.members = alliance.members.filter((name) => activeSet.has(name));
+      alliance.trust -= 2;
+      if (alliance.members.length < 2 || alliance.trust <= 25) {
+        if (beforeMembers.length >= 2) {
+          this.log(`Alliance between ${formatList(beforeMembers)} dissolves.`);
+        }
+      } else {
+        surviving.push(alliance);
+      }
+    });
+
+    this.alliances = surviving;
+
+    const activeNames = this.active.map((rival) => rival.name);
+    const pairings = [];
+    for (let i = 0; i < activeNames.length; i += 1) {
+      for (let j = i + 1; j < activeNames.length; j += 1) {
+        pairings.push([activeNames[i], activeNames[j]]);
+      }
+    }
+
+    pairings.forEach(([a, b]) => {
+      const relAB = getRelationship(this.relationships, a, b);
+      const relBA = getRelationship(this.relationships, b, a);
+      if (relAB > 72 && relBA > 72 && !sameAlliance(this.alliances, a, b)) {
+        this.alliances.push({ members: [a, b], trust: (relAB + relBA) / 2 });
+        this.log(`${a} and ${b} form a new alliance.`);
+      }
+    });
+
+    renderAlliancesPanel(this.alliances);
+  }
+
+  async playFinale() {
+    switchScreen("finale");
+    finaleEvents.innerHTML = "";
+    finaleDecision.innerHTML = "";
+
+    const finalists = [...this.active];
+    const council = [...this.council];
+    finaleEvents.innerHTML += `<p>Finalists: ${formatList(finalists.map((f) => f.name))}.</p>`;
+    finaleEvents.innerHTML += `<p>The Council (${council.length}): ${formatList(council.map((j) => j.name))}.</p>`;
+
+    const voteTotals = new Map(finalists.map((f) => [f.name, 0]));
+    const councilVotes = [];
+
+    for (const juror of council) {
+      let voteTarget = null;
+      if (juror.isPlayer) {
+        const options = finalists.map((f) => ({ label: f.name, value: f }));
+        voteTarget = await promptChoice("Cast your Council vote.", options, finaleDecision);
+      } else {
+        const evaluations = finalists.map((f) => ({
+          finalist: f,
+          score:
+            getRelationship(this.relationships, juror.name, f.name) * 0.5 +
+            f.strategy * 15 +
+            f.social * 10 +
+            f.loyalty * 8 -
+            juror.anger * 4,
+        }));
+        evaluations.sort((a, b) => b.score - a.score);
+        voteTarget = evaluations[0].finalist;
+      }
+      voteTotals.set(voteTarget.name, voteTotals.get(voteTarget.name) + 1);
+      councilVotes.push(`${juror.name} votes for ${voteTarget.name}.`);
+    }
+
+    finaleEvents.innerHTML += councilVotes.map((line) => `<p>${line}</p>`).join("");
+
+    const sortedResults = [...voteTotals.entries()].sort((a, b) => b[1] - a[1]);
+    const topVotes = sortedResults[0][1];
+    const winners = sortedResults.filter((entry) => entry[1] === topVotes);
+
+    if (winners.length === 1) {
+      finaleEvents.innerHTML += `<p>${winners[0][0]} wins ${topVotes}-${sortedResults[1]?.[1] ?? 0} and is crowned Regent Rival!</p>`;
+    } else {
+      const tiedNames = winners.map((entry) => entry[0]);
+      const thirdPlace = sortedResults.find((entry) => !tiedNames.includes(entry[0]));
+      let decider = null;
+      if (thirdPlace) {
+        const juror = finalists.find((f) => f.name === thirdPlace[0]);
+        if (juror) {
+          finaleEvents.innerHTML += `<p>Tie detected! ${tiedNames.join(" & ")} each have ${topVotes} votes.</p>`;
+          if (juror.isPlayer) {
+            const options = winners.map((entry) => ({ label: entry[0], value: entry[0] }));
+            const choice = await promptChoice(
+              "As the third-place finalist, you cast the deciding vote.",
+              options,
+              finaleDecision,
+            );
+            decider = choice;
+          } else {
+            const evaluations = winners.map((entry) => {
+              const finalist = finalists.find((f) => f.name === entry[0]);
+              return {
+                finalist: entry[0],
+                score:
+                  getRelationship(this.relationships, juror.name, entry[0]) * 0.6 +
+                  finalists.find((f) => f.name === entry[0]).strategy * 15,
+              };
+            });
+            evaluations.sort((a, b) => b.score - a.score);
+            decider = evaluations[0].finalist;
+          }
+          finaleEvents.innerHTML += `<p>${juror.name} breaks the tie in favor of ${decider}!</p>`;
+          finaleEvents.innerHTML += `<p>${decider} is crowned Regent Rival!</p>`;
+        }
+      } else {
+        finaleEvents.innerHTML += `<p>The finalists remain deadlocked. ${tiedNames[0]} claims victory by Council momentum.</p>`;
+      }
+    }
+
+    restartBtn.classList.remove("hidden");
+  }
+}
+
+/* ---------- Cast editing ---------- */
+async function loadDefaultCast() {
+  const response = await fetch("data/cast.json");
+  editCast = await response.json();
   renderCastEditor();
 }
 
-function renderCastEditor(){
-  castList.innerHTML="";
-  const previousSelection = playerSelect.value || "0";
-  editCast.forEach((r,i)=>{
-    const row=document.createElement("div");
-    row.className="cast-slot";
+function renderCastEditor() {
+  castList.innerHTML = "";
+  playerSelect.innerHTML = "";
+
+  editCast.forEach((rival, index) => {
+    const row = document.createElement("div");
+    row.className = "cast-slot";
     row.innerHTML = `
       <div class="cast-row">
-        <label>Name <input data-field="name" data-index="${i}" value="${r.name}" /></label>
-        <label>Challenge <input type="number" min="1" max="5" data-field="challenge" data-index="${i}" value="${r.challenge??DEFAULT_STATS.challenge}" /></label>
-        <label>Loyalty <input type="number" min="1" max="5" data-field="loyalty" data-index="${i}" value="${r.loyalty??DEFAULT_STATS.loyalty}" /></label>
-        <label>Strategy <input type="number" min="1" max="5" data-field="strategy" data-index="${i}" value="${r.strategy??DEFAULT_STATS.strategy}" /></label>
-        <label>Social <input type="number" min="1" max="5" data-field="social" data-index="${i}" value="${r.social??DEFAULT_STATS.social}" /></label>
-        <label>Anger <input type="number" min="1" max="5" data-field="anger" data-index="${i}" value="${r.anger??DEFAULT_STATS.anger}" /></label>
+        <label>Name <input data-field="name" data-index="${index}" value="${rival.name}" /></label>
+        <label>Challenge <input type="number" min="1" max="5" data-field="challenge" data-index="${index}" value="${rival.challenge}" /></label>
+        <label>Loyalty <input type="number" min="1" max="5" data-field="loyalty" data-index="${index}" value="${rival.loyalty}" /></label>
+        <label>Strategy <input type="number" min="1" max="5" data-field="strategy" data-index="${index}" value="${rival.strategy}" /></label>
+        <label>Social <input type="number" min="1" max="5" data-field="social" data-index="${index}" value="${rival.social}" /></label>
+        <label>Anger <input type="number" min="1" max="5" data-field="anger" data-index="${index}" value="${rival.anger}" /></label>
         <label class="player-radio">
-          <input type="radio" name="player-choice" value="${i}" ${playerSelect.value==i.toString()?"checked":""} />
+          <input type="radio" name="player-choice" value="${index}" ${rival.isPlayer ? "checked" : ""} />
           Play as
         </label>
       </div>`;
     castList.appendChild(row);
+
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = rival.name;
+    if (rival.isPlayer) option.selected = true;
+    playerSelect.appendChild(option);
   });
 
-  if(!playerSelect.dataset.bound){
-    playerSelect.dataset.bound="true";
-    playerSelect.onchange=()=>{
-      const index=parseInt(playerSelect.value,10);
-      const radio=document.querySelector(`input[name='player-choice'][value='${index}']`);
-      if(radio) radio.checked=true;
-    };
+  if (!editCast.some((rival) => rival.isPlayer)) {
+    editCast[0].isPlayer = true;
+    const firstRadio = castList.querySelector("input[name='player-choice']");
+    if (firstRadio) firstRadio.checked = true;
   }
+  playerSelect.value = String(editCast.findIndex((rival) => rival.isPlayer));
 
-  playerSelect.innerHTML = editCast.map((r,i)=>`<option value="${i}">${r.name}</option>`).join("");
-  if(playerSelect.querySelector(`option[value='${previousSelection}']`)){
-    playerSelect.value=previousSelection;
-  }
-  if(!playerSelect.value){
-    playerSelect.value="0";
-  }
-  const selectedRadio=document.querySelector(`input[name='player-choice'][value='${playerSelect.value}']`);
-  if(selectedRadio){
-    selectedRadio.checked=true;
-  }
-
-  castList.querySelectorAll("input[data-field]").forEach(inp=>{
-    inp.oninput=()=>{
-      const idx=parseInt(inp.dataset.index,10);
-      const field=inp.dataset.field;
-      if(field==="name"){
-        editCast[idx].name=inp.value.trim()||`Rival ${idx+1}`;
-        playerSelect.options[idx].textContent=editCast[idx].name;
-      }else{
-        editCast[idx][field]=clamp(Number(inp.value)||DEFAULT_STATS[field],1,5);
-        inp.value=editCast[idx][field];
-      }
-    };
-  });
-
-  castList.querySelectorAll("input[name='player-choice']").forEach(radio=>{
-    radio.onchange=()=>{
-      if(radio.checked){
-        playerSelect.value=radio.value;
-      }
-    };
-  });
-}
-
-addRivalBtn.onclick=()=>{
-  const newRival={ name:`Rival ${editCast.length+1}`, ...DEFAULT_STATS };
-  editCast.push(newRival);
-  renderCastEditor();
-};
-
-/* ---------- Game Setup ---------- */
-function startGame(){
-  const startIndex=parseInt(playerSelect.value,10)||0;
-  const roster=deepCloneCast(editCast);
-  roster.forEach((r,i)=>{
-    if(!r.name.trim()) r.name=`Rival ${i+1}`;
-  });
-
-  const player=roster[startIndex];
-  player.isPlayer=true;
-
-  const relationships = createRelationshipMap(roster);
-
-  game={
-    roster,
-    living: [...roster],
-    player,
-    alliances: makeInitialAlliances(roster, relationships),
-    relationships,
-    week: 1,
-    lastHC: null,
-    hc: null,
-    targets: [],
-    safetyWinner: null,
-    eliminationOrder: [],
-    awaitingInput: false,
-    phase: "idle",
-    weekLog: [],
-    resentments: new Map(),
-    history: { nominations: new Map(), saves: new Map() }
-  };
-
-  game.living = shuffle(game.living);
-
-  renderAlliances(game.alliances);
-
-  castEditor.classList.add("hidden");
-  weekScreen.classList.remove("hidden");
-  startBtn.classList.add("hidden");
-  resetBtn.classList.remove("hidden");
-
-  startWeek();
-}
-
-function startWeek(){
-  if(game.living.length<=3){
-    return runFinale();
-  }
-  game.weekLog=[];
-  game.hc=null;
-  game.targets=[];
-  game.safetyWinner=null;
-  weekTitle.textContent=`Week ${game.week}`;
-  decisionArea.innerHTML="";
-  appendLog(game, `Week ${game.week} begins. ${game.living.length} rivals remain.`);
-  renderAlliances(game.alliances);
-  game.phase="hcChallenge";
-  continueBtn.textContent="Continue";
-  advancePhase();
-}
-
-continueBtn.onclick=()=>{
-  if(!game) return;
-  if(game.phase==="awaitingNextWeek"){
-    game.week++;
-    startWeek();
-    return;
-  }
-  if(game.awaitingInput){
-    return;
-  }
-  advancePhase();
-};
-
-function advancePhase(){
-  switch(game.phase){
-    case "hcChallenge":
-      runHCChallenge();
-      break;
-    case "nominations":
-      runNominations();
-      break;
-    case "safetyChallenge":
-      runSafetyChallenge();
-      break;
-    case "safetyDecision":
-      resolveSafetyDecision();
-      break;
-    case "social":
-      runSocialPhase();
-      break;
-    case "voting":
-      runVoting();
-      break;
-    case "postVote":
-      concludeWeek();
-      break;
-    default:
-      break;
-  }
-}
-
-/* ---------- Challenges ---------- */
-function challengeWeight(rival, context){
-  const base = rival.challenge*1.6 + rival.strategy*1.1;
-  const morale = (getAverageRelationship(rival.name) - 50)/10;
-  let modifier = 0.8 + Math.random()*0.4 + morale*0.05;
-  if(context?.type==="hc" && game.lastHC && game.lastHC.name===rival.name){
-    modifier*=0.7;
-  }
-  if(rival.isPlayer && context?.playerEffort){
-    const effort=context.playerEffort;
-    if(effort==="low") modifier*=0.7;
-    else if(effort==="high") modifier*=1.35;
-  } else {
-    const instinct = 0.9 + rival.strategy*0.04 + Math.random()*0.2;
-    modifier*=instinct;
-  }
-  return base*modifier;
-}
-
-function getAverageRelationship(name){
-  const rels = game.relationships.get(name);
-  if(!rels) return 50;
-  const vals=[...rels.values()];
-  if(!vals.length) return 50;
-  return vals.reduce((a,b)=>a+b,0)/vals.length;
-}
-
-function pickWeighted(participants, context){
-  const weights=participants.map(p=>challengeWeight(p, context));
-  const total=weights.reduce((a,b)=>a+b,0);
-  let r=Math.random()*total;
-  for(let i=0;i<participants.length;i++){
-    r-=weights[i];
-    if(r<=0) return participants[i];
-  }
-  return participants[0];
-}
-
-function runHCChallenge(){
-  const eligible = game.living.filter(r=>!game.lastHC || r.name!==game.lastHC.name);
-  const participants = eligible.length?eligible:game.living;
-  const includesPlayer = participants.some(p=>p.isPlayer && game.living.includes(game.player));
-
-  if(includesPlayer){
-    promptButtons("You are eligible for the House Captain challenge. Choose your effort level.",[ 
-      {label:"Lay Low", value:"low", onSelect:effort=>{clearDecision(); resolveHCChallenge(participants, effort);} },
-      {label:"Balanced", value:"normal", onSelect:effort=>{clearDecision(); resolveHCChallenge(participants, effort);} },
-      {label:"All Out", value:"high", onSelect:effort=>{clearDecision(); resolveHCChallenge(participants, effort);} }
-    ]);
-  } else {
-    resolveHCChallenge(participants, null);
-  }
-}
-
-function resolveHCChallenge(participants, playerEffort){
-  const winner = pickWeighted(participants, {type:"hc", playerEffort});
-  game.hc=winner;
-  game.lastHC=winner;
-  appendLog(game, `${winner.name} wins the House Captain challenge!`);
-  if(!winner.isPlayer){
-    const otherCompetitors=participants.filter(p=>p!==winner);
-    if(otherCompetitors.length){
-      const partner=randPick(otherCompetitors);
-      adjustRelationship(game.relationships, winner.name, partner.name, 2);
-    }
-  }
-  clearDecision();
-  game.phase="nominations";
-  advancePhase();
-}
-
-/* ---------- Nominations ---------- */
-function runNominations(){
-  const candidates = game.living.filter(r=>r!==game.hc);
-  if(game.hc.isPlayer && game.living.includes(game.player)){
-    promptChecklist("You are House Captain. Choose two rivals to nominate.", candidates.map(c=>({label:c.name,value:c})),2,(selected)=>{
-      clearDecision();
-      nominateTargets(selected);
-    });
-  } else {
-    const picks = aiNomination(game.hc, candidates);
-    nominateTargets(picks);
-  }
-}
-
-function aiNomination(hc, candidates){
-  const scored = candidates.map(c=>({
-    rival: c,
-    score: aiThreatScore(hc, c) + (sameAlliance(game.alliances,hc.name,c.name)?40*hc.loyalty*-1:0)
-  }));
-  scored.sort((a,b)=>b.score-a.score);
-  return scored.slice(0,2).map(s=>s.rival);
-}
-
-function nominateTargets(targets){
-  game.targets=[...targets];
-  game.targets.forEach(t=>{
-    appendLog(game, `${game.hc.name} nominates ${t.name}.`);
-    adjustRelationship(game.relationships, t.name, game.hc.name, -12 - t.anger*2);
-    addResentment(t.name, game.hc.name, 12 + t.anger*5);
-  });
-  game.phase="safetyChallenge";
-  advancePhase();
-}
-
-function aiThreatScore(actor, target){
-  const rel=getRelationship(game.relationships, actor.name, target.name);
-  const allied=sameAlliance(game.alliances, actor.name, target.name);
-  let score = target.challenge*2.1 + target.strategy*1.8;
-  score -= rel*(0.05 + actor.loyalty*0.02 + actor.social*0.01);
-  if(allied) score -= 45*actor.loyalty;
-  score += (actor.anger-3)*4;
-  const resentment = getResentment(actor.name, target.name);
-  score += resentment*0.6;
-  return score;
-}
-
-/* ---------- Safety Pass ---------- */
-function runSafetyChallenge(){
-  const competitors = buildSafetyCompetitors();
-  const includesPlayer = competitors.some(p=>p.isPlayer && game.living.includes(game.player));
-  if(includesPlayer){
-    promptButtons("Safety Pass challenge time! Choose your effort.",[ 
-      {label:"Lay Low", value:"low", onSelect:effort=>{clearDecision(); resolveSafetyChallenge(competitors, effort);} },
-      {label:"Balanced", value:"normal", onSelect:effort=>{clearDecision(); resolveSafetyChallenge(competitors, effort);} },
-      {label:"All Out", value:"high", onSelect:effort=>{clearDecision(); resolveSafetyChallenge(competitors, effort);} }
-    ]);
-  } else {
-    resolveSafetyChallenge(competitors, null);
-  }
-}
-
-function buildSafetyCompetitors(){
-  const set=new Set([...game.targets, game.hc]);
-  const others=game.living.filter(r=>!set.has(r));
-  shuffle(others).slice(0, Math.min(3, others.length)).forEach(r=>set.add(r));
-  return Array.from(set);
-}
-
-function resolveSafetyChallenge(competitors, playerEffort){
-  const winner = pickWeighted(competitors, {type:"safety", playerEffort});
-  game.safetyWinner=winner;
-  const opp = competitors.filter(c=>c!==winner).map(c=>c.name).join(", ");
-  appendLog(game, `${winner.name} wins the Safety Pass challenge${opp?` against ${opp}`:""}.`);
-  clearDecision();
-  game.phase="safetyDecision";
-  advancePhase();
-}
-
-function resolveSafetyDecision(){
-  const winner=game.safetyWinner;
-  if(!winner){
-    game.phase="social";
-    advancePhase();
-    return;
-  }
-
-  if(winner.isPlayer && game.living.includes(game.player)){
-    if(game.targets.includes(winner)){
-      appendLog(game, `${winner.name} uses the Safety Pass on themselves.`);
-      removeTarget(winner);
-      requireReplacement(winner);
-    } else {
-      const targetOptions=game.targets.map(t=>({label:`Save ${t.name}`, value:t}));
-      targetOptions.push({label:"Keep nominations", value:null});
-      promptButtons("You hold the Safety Pass. What will you do?", targetOptions.map(opt=>({
-        label: opt.label,
-        value: opt.value,
-        onSelect:(choice)=>{
-          clearDecision();
-          if(choice){
-            appendLog(game, `${winner.name} grants safety to ${choice.name}.`);
-            removeTarget(choice);
-            requireReplacement(winner, choice);
-          } else {
-            appendLog(game, `${winner.name} keeps nominations the same.`);
-            proceedAfterSafety();
-          }
-        }
-      })));
-    }
-  } else {
-    const decision = aiSafetyDecision(winner);
-    if(decision){
-      appendLog(game, `${winner.name} grants safety to ${decision.name}.`);
-      removeTarget(decision);
-      requireReplacement(winner, decision);
-    } else {
-      appendLog(game, `${winner.name} keeps nominations the same.`);
-      proceedAfterSafety();
-    }
-  }
-}
-
-function removeTarget(target){
-  const idx=game.targets.indexOf(target);
-  if(idx>-1){
-    game.targets.splice(idx,1);
-  }
-}
-
-function requireReplacement(saver, saved){
-  const pool=game.living.filter(r=>r!==game.hc && r!==saver && r!==saved && !game.targets.includes(r));
-  if(!pool.length){
-    appendLog(game, `${game.hc.name} cannot name a replacement.`);
-    proceedAfterSafety();
-    return;
-  }
-  if(game.hc.isPlayer && game.living.includes(game.player)){
-    promptButtons("Choose a replacement nominee.", pool.map(p=>({
-      label:p.name,
-      value:p,
-      onSelect:(choice)=>{
-        clearDecision();
-        game.targets.push(choice);
-        appendLog(game, `${game.hc.name} names ${choice.name} as the replacement nominee.`);
-        adjustRelationship(game.relationships, choice.name, game.hc.name, -10-choice.anger*2);
-        addResentment(choice.name, game.hc.name, 10 + choice.anger*4);
-        proceedAfterSafety();
-      }
-    })));
-  } else {
-    const replacement = aiNomination(game.hc, pool)[0];
-    game.targets.push(replacement);
-    appendLog(game, `${game.hc.name} names ${replacement.name} as the replacement nominee.`);
-    adjustRelationship(game.relationships, replacement.name, game.hc.name, -10-replacement.anger*2);
-    addResentment(replacement.name, game.hc.name, 10 + replacement.anger*4);
-    proceedAfterSafety();
-  }
-}
-
-function aiSafetyDecision(winner){
-  const targets=game.targets;
-  const allies=targets.filter(t=>sameAlliance(game.alliances, winner.name, t.name));
-  if(allies.length && winner.loyalty>=2){
-    const weighted=allies.map(t=>({r:t,score:getRelationship(game.relationships,winner.name,t.name)+winner.loyalty*10}));
-    weighted.sort((a,b)=>b.score-a.score);
-    return weighted[0].r;
-  }
-  if(winner.strategy>=4){
-    const threat=targets.map(t=>({r:t,score:aiThreatScore(winner,t)}));
-    threat.sort((a,b)=>b.score-a.score);
-    if(threat[0].score>threat[1]?.score+5) return threat[0].r;
-  }
-  if(winner.anger>=4){
-    const grudges=targets.filter(t=>getResentment(winner.name,t.name)>8);
-    if(grudges.length) return randPick(grudges);
-  }
-  return null;
-}
-
-function proceedAfterSafety(){
-  clearDecision();
-  game.phase="social";
-  advancePhase();
-}
-
-/* ---------- Social Phase ---------- */
-function runSocialPhase(){
-  if(!game.living.includes(game.player)){
-    appendLog(game, `Social maneuvering unfolds without you.`);
-    naturalAllianceAdjustments();
-    game.phase="voting";
-    advancePhase();
-    return;
-  }
-  const options=game.living.filter(r=>r!==game.player).map(r=>({label:`Spend time with ${r.name}`, value:r}));
-  options.push({label:"Lay low", value:null});
-  promptButtons("Choose someone to connect with before the vote.", options.map(opt=>({
-    label: opt.label,
-    value: opt.value,
-    onSelect:(choice)=>{
-      clearDecision();
-      if(choice){
-        const boost = 8 + game.player.social*2;
-        adjustRelationship(game.relationships, game.player.name, choice.name, boost);
-        appendLog(game, `You strengthen your bond with ${choice.name}.`);
+  castList.querySelectorAll("input[data-field]").forEach((input) => {
+    input.addEventListener("input", () => {
+      const { field, index } = input.dataset;
+      if (!field) return;
+      if (field === "name") {
+        editCast[Number(index)].name = input.value;
+        playerSelect.options[Number(index)].textContent = input.value || `Rival ${Number(index) + 1}`;
       } else {
-        appendLog(game, `You stay off the radar this week.`);
+        editCast[Number(index)][field] = clamp(Number(input.value), 1, 5);
+        input.value = editCast[Number(index)][field];
       }
-      naturalAllianceAdjustments();
-      game.phase="voting";
-      advancePhase();
-    }
-  })));
-}
-
-function naturalAllianceAdjustments(){
-  game.alliances = game.alliances.filter(alliance=>{
-    const cohesion=alliance.members.reduce((sum,name)=>sum+getAverageRelationship(name),0)/alliance.members.length;
-    alliance.trust = clamp(alliance.trust + (cohesion-55)/10, 10, 100);
-    if(alliance.trust<25 && Math.random()<0.35){
-      alliance.members.forEach(member=>{
-        const partner = randPick(alliance.members.filter(n=>n!==member));
-        if(partner){
-          adjustRelationship(game.relationships, member, partner, -5);
-        }
-      });
-      return false;
-    }
-    return true;
-  });
-  game.resentments.forEach((map, name)=>{
-    map.forEach((value, target)=>{
-      map.set(target, clamp(value-3, 0, 100));
     });
   });
-  const currentAlliedNames=new Set(game.alliances.flatMap(a=>a.members));
-  const freeAgents=game.living.filter(r=>!currentAlliedNames.has(r.name) && r.social>=4);
-  if(freeAgents.length>=2 && Math.random()<0.3){
-    const size=clamp(Math.floor(Math.random()*freeAgents.length)+2, 2, Math.min(4, freeAgents.length));
-    const picks=shuffle([...freeAgents]).slice(0,size);
-    game.alliances.push({
-      members: picks.map(p=>p.name),
-      trust: clamp(picks.reduce((sum,r)=>sum+getAverageRelationship(r.name),0)/picks.length + 15, 30, 95)
-    });
-    appendLog(game, `A new alliance forms between ${picks.map(p=>p.name).join(", ")}.`);
-  }
-  renderAlliances(game.alliances);
-}
 
-/* ---------- Voting ---------- */
-function runVoting(){
-  const voters=game.living.filter(r=>r!==game.hc && !game.targets.includes(r));
-  const votes={};
-  game.targets.forEach(t=>votes[t.name]=0);
-
-  const playerEligible = voters.includes(game.player);
-
-  function finishVoting(){
-    voters.filter(v=>v!==game.player).forEach(v=>{
-      const choice=aiVote(v, game.targets);
-      votes[choice.name]++;
-      appendLog(game, `${v.name} votes to exile ${choice.name}.`);
-    });
-    tallyVotes(votes);
-  }
-
-  if(playerEligible && game.living.includes(game.player)){
-    promptButtons("Cast your vote to exile.", game.targets.map(t=>({
-      label: t.name,
-      value: t,
-      onSelect:(choice)=>{
-        clearDecision();
-        votes[choice.name]++;
-        appendLog(game, `You vote to exile ${choice.name}.`);
-        finishVoting();
-      }
-    })));
-  } else {
-    finishVoting();
-  }
-}
-
-function aiVote(voter, targets){
-  const scored = targets.map(t=>({
-    rival:t,
-    score: aiThreatScore(voter,t) + (getResentment(voter.name,t.name))*0.7
-  }));
-  scored.sort((a,b)=>b.score-a.score);
-  const pick = scored[0].rival;
-  adjustRelationship(game.relationships, pick.name, voter.name, -3);
-  return pick;
-}
-
-function tallyVotes(votes){
-  const sorted=Object.entries(votes).sort((a,b)=>b[1]-a[1]);
-  const highest=sorted[0][1];
-  const tied=sorted.filter(([_,count])=>count===highest);
-  let exiledName;
-  if(tied.length>1){
-    const tiedTargets=game.targets.filter(t=>tied.some(([name])=>name===t.name));
-    appendLog(game, `Votes tie between ${tiedTargets.map(t=>t.name).join(" and ")}.`);
-    const breaker = game.hc;
-    if(breaker.isPlayer && game.living.includes(game.player)){
-      promptButtons("You must break the tie. Who do you exile?", tiedTargets.map(t=>({
-        label:t.name,
-        value:t,
-        onSelect:(choice)=>{
-          clearDecision();
-          appendLog(game, `${breaker.name} breaks the tie, exiling ${choice.name}.`);
-          exiledName=choice.name;
-          finalizeEviction(exiledName, votes);
-        }
-      })));
-      return;
-    }
-    const choice=aiVote(breaker, tiedTargets);
-    appendLog(game, `${breaker.name} breaks the tie, exiling ${choice.name}.`);
-    exiledName=choice.name;
-  } else {
-    exiledName=sorted[0][0];
-  }
-  finalizeEviction(exiledName, votes);
-}
-
-function finalizeEviction(name, votes){
-  const exiled = game.targets.find(t=>t.name===name);
-  if(!exiled) return;
-  appendLog(game, `${exiled.name} is exiled from the house.`);
-  game.eliminationOrder.push(exiled);
-  game.living=game.living.filter(r=>r!==exiled);
-  game.targets=[];
-  game.safetyWinner=null;
-  removeFromAlliances(exiled.name);
-  game.relationships.delete(exiled.name);
-  game.relationships.forEach(inner=>inner.delete(exiled.name));
-  game.resentments.delete(exiled.name);
-  game.resentments.forEach(inner=>inner.delete(exiled.name));
-  renderAlliances(game.alliances);
-  if(exiled.isPlayer){
-    appendLog(game, `You have been exiled. You will influence the Council if you make it.`);
-  }
-  votes[name]=(votes[name]||0);
-  appendLog(game, `Vote summary: ${Object.entries(votes).map(([n,c])=>`${n} (${c})`).join(", ")}.`);
-  game.phase="postVote";
-  advancePhase();
-}
-
-function removeFromAlliances(name){
-  game.alliances = game.alliances.map(a=>({
-    members: a.members.filter(m=>m!==name),
-    trust: a.trust
-  })).filter(a=>a.members.length>1);
-}
-
-function concludeWeek(){
-  game.phase="awaitingNextWeek";
-  continueBtn.textContent="Next Week";
-  if(game.living.length<=3){
-    runFinale();
-  }
-}
-
-/* ---------- Resentment Tracking ---------- */
-function getResentment(source, target){
-  const map=game.resentments.get(source);
-  if(!map) return 0;
-  return map.get(target)||0;
-}
-
-function addResentment(source, target, amount){
-  if(!game.resentments.has(source)) game.resentments.set(source,new Map());
-  const map=game.resentments.get(source);
-  map.set(target, clamp((map.get(target)||0)+amount, 0, 100));
-}
-
-/* ---------- Finale ---------- */
-function runFinale(){
-  weekScreen.classList.add("hidden");
-  finaleScreen.classList.remove("hidden");
-  finaleEvents.innerHTML="";
-  clearDecision();
-  clearDecision(finaleDecision);
-
-  const finalists=[...game.living];
-  const council=game.eliminationOrder.slice(-5);
-  const log=[];
-  log.push(`Finalists: ${finalists.map(f=>f.name).join(", ")}.`);
-  if(council.length){
-    log.push(`The Council: ${council.map(c=>c.name).join(", ")}.`);
-  }
-
-  const votes={};
-  finalists.forEach(f=>votes[f.name]=0);
-
-  const processVote=(juror)=>{
-    if(juror.isPlayer){
-      return new Promise(resolve=>{
-        promptButtons("You are on the Council. Cast your vote for the Regent Rival.", finalists.map(f=>({
-          label:f.name,
-          value:f,
-          onSelect:(choice)=>{
-            clearDecision(finaleDecision);
-            log.push(`You vote for ${choice.name}.`);
-            votes[choice.name]++;
-            resolve();
-          }
-        })), finaleDecision);
+  castList.querySelectorAll("input[name='player-choice']").forEach((radio) => {
+    radio.addEventListener("change", () => {
+      editCast.forEach((rival) => {
+        rival.isPlayer = false;
       });
-    }
-    const choice=pickFinalVote(juror, finalists);
-    votes[choice.name]++;
-    log.push(`${juror.name} votes for ${choice.name}.`);
-    return Promise.resolve();
+      const index = Number(radio.value);
+      editCast[index].isPlayer = true;
+      playerSelect.value = radio.value;
+    });
+  });
+
+  playerSelect.onchange = () => {
+    const index = Number(playerSelect.value);
+    editCast.forEach((rival, i) => {
+      rival.isPlayer = i === index;
+    });
+    const radio = castList.querySelector(`input[name='player-choice'][value='${index}']`);
+    if (radio) radio.checked = true;
   };
 
-  const sequence = council.reduce((p,juror)=>p.then(()=>processVote(juror)), Promise.resolve());
+  addRivalBtn.disabled = editCast.length >= MAX_RIVALS;
+}
 
-  sequence.then(()=>{
-    const result=findWinner(votes, finalists);
-    let winner=result.winner;
-    if(result.tie.length){
-      log.push(`Council tie between ${result.tie.join(" and ")}. ${result.breaker.name} casts the deciding vote for ${result.winner.name}.`);
-    }
-    log.push(`Final vote tally: ${Object.entries(votes).map(([n,c])=>`${n} (${c})`).join(", ")}.`);
-    log.push(`<strong>${winner.name}</strong> is crowned Regent Rival!`);
-    finaleEvents.innerHTML=log.map(l=>`<p>${l}</p>`).join("");
+function addRival() {
+  if (editCast.length >= MAX_RIVALS) {
+    alert(`Reality Rivals requires exactly ${MAX_RIVALS} competitors including you.`);
+    return;
+  }
+  editCast.push({
+    name: `Rival ${editCast.length + 1}`,
+    challenge: DEFAULT_STATS.challenge,
+    loyalty: DEFAULT_STATS.loyalty,
+    strategy: DEFAULT_STATS.strategy,
+    social: DEFAULT_STATS.social,
+    anger: DEFAULT_STATS.anger,
+    isPlayer: false,
   });
+  renderCastEditor();
 }
 
-function pickFinalVote(juror, finalists){
-  const allied = finalists.filter(f=>sameAlliance(game.alliances, juror.name, f.name));
-  if(allied.length && Math.random()<0.6 + juror.loyalty*0.05){
-    return pickWeighted(allied, {type:"jury"});
+function getPreparedCast() {
+  if (editCast.length !== MAX_RIVALS) {
+    alert(`Reality Rivals needs exactly ${MAX_RIVALS} Rivals. Currently set: ${editCast.length}.`);
+    return null;
   }
-  const scored=finalists.map(f=>({
-    rival:f,
-    score: getRelationship(game.relationships, juror.name, f.name)*0.5 + f.strategy*juror.strategy + f.social*juror.social*0.2
-  }));
-  scored.sort((a,b)=>b.score-a.score);
-  return scored[0].rival;
-}
-
-function findWinner(votes, finalists){
-  let max=0, leaders=[];
-  Object.entries(votes).forEach(([name,count])=>{
-    if(count>max){max=count;leaders=[name];}
-    else if(count===max){leaders.push(name);} });
-  if(leaders.length===1){
-    return {winner: finalists.find(f=>f.name===leaders[0]), tie:[], breaker:null};
+  const selectedIndex = editCast.findIndex((rival) => rival.isPlayer);
+  if (selectedIndex < 0) {
+    alert("Select yourself before starting the simulation.");
+    return null;
   }
-  const sorted=Object.entries(votes).sort((a,b)=>a[1]-b[1]);
-  const lowestName=sorted[0][0];
-  const breaker=finalists.find(f=>f.name===lowestName) || finalists[0];
-  const contenders=finalists.filter(f=>leaders.includes(f.name));
-  const choice=pickFinalVote(breaker, contenders);
-  votes[choice.name]=(votes[choice.name]||0)+1;
-  return {winner: choice, tie: leaders, breaker};
+  const cleaned = deepCloneCast(editCast);
+  cleaned.forEach((rival, index) => {
+    rival.isPlayer = index === selectedIndex;
+  });
+  return cleaned;
 }
 
-/* ---------- Alliance Setup ---------- */
-function makeInitialAlliances(roster, relationships){
-  const pool=shuffle([...roster]);
-  const alliances=[];
-  while(pool.length>0){
-    const size=clamp(Math.floor(Math.random()*3)+2, 2, Math.min(4, pool.length));
-    const groupMembers=pool.splice(0,size);
-    const trust=clamp(groupMembers.reduce((sum,r)=>sum+(r.social+r.loyalty)*7,0)/groupMembers.length + Math.random()*10, 25, 90);
-    const memberNames=groupMembers.map(r=>r.name);
-    if(relationships){
-      memberNames.forEach(name=>{
-        memberNames.filter(n=>n!==name).forEach(other=>{
-          adjustRelationship(relationships, name, other, 5);
-        });
-      });
-    }
-    alliances.push({members:memberNames, trust:clamp(trust, 20, 90)});
-  }
-  return alliances;
-}
+/* ---------- Event bindings ---------- */
+startBtn.addEventListener("click", () => {
+  const roster = getPreparedCast();
+  if (!roster) return;
+  game = new GameState(roster);
+  game.start();
+});
 
-/* ---------- Event Hooks ---------- */
-editCastBtn.onclick=()=>{
-  weekScreen.classList.add("hidden");
-  finaleScreen.classList.add("hidden");
-  castEditor.classList.remove("hidden");
-};
+resetBtn.addEventListener("click", () => {
+  window.location.reload();
+});
 
-startBtn.onclick=startGame;
-resetBtn.onclick=()=>location.reload();
-restartBtn.onclick=()=>location.reload();
+restartBtn.addEventListener("click", () => {
+  window.location.reload();
+});
 
-/* ---------- Initialize ---------- */
+editCastBtn.addEventListener("click", () => {
+  switchScreen("cast");
+});
+
+addRivalBtn.addEventListener("click", addRival);
+
+// Initial load
+switchScreen("cast");
 loadDefaultCast();
